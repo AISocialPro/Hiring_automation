@@ -1,0 +1,176 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Tenant {
+  id                 String           @id @default(uuid())
+  name               String
+  slug               String           @unique
+  stripeCustomerId   String?
+  plan               String           @default("FREE_TRIAL") // FREE_TRIAL, PRO, ENTERPRISE
+  subscriptionStatus String           @default("ACTIVE")
+  
+  // White-labeling configuration
+  customLogoUrl      String?
+  customDomain       String?
+  emailSenderName    String?
+  emailBrandingColor String           @default("#6366f1") // Theme color (indigo default)
+  
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  
+  users              User[]
+  jobs               Job[]
+  candidates         Candidate[]
+  integrations       Integration[]
+  campaigns          OutboundCampaign[]
+  activities         ActivityLog[]
+}
+
+model User {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  passwordHash String
+  name         String
+  role         String        @default("RECRUITER") // ADMIN, RECRUITER, VIEWER
+  tenantId     String
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  
+  activities   ActivityLog[]
+}
+
+model Job {
+  id             String            @id @default(uuid())
+  title          String
+  department     String
+  description    String
+  requirements   String            // Text list or markdown
+  skills         String            // Comma-separated list (e.g. "React, Node.js")
+  experienceMin  Int
+  salaryMin      Int?
+  salaryMax      Int?
+  status         String            @default("ACTIVE") // ACTIVE, DRAFT, CLOSED
+  aiSummary      String?
+  embedding      String?           // JSON string of Float[] array of vector embeddings
+  tenantId       String
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  
+  candidates     Candidate[]
+  interviews     Interview[]
+  campaigns      OutboundCampaign[]
+}
+
+model Candidate {
+  id              String            @id @default(uuid())
+  firstName       String
+  lastName        String
+  email           String
+  phone           String
+  linkedinUrl     String?
+  resumeUrl       String?
+  resumeText      String?
+  skills          String            // Comma-separated list (e.g. "React, Next.js")
+  experienceYears Int               @default(0)
+  education       String?
+  matchScore      Int               @default(0)
+  stage           String            @default("APPLIED") // APPLIED, SCREENING, INTERVIEW, SELECTED, REJECTED
+  aiSummary       String?
+  aiQuestions     String?           // JSON stringified array of custom interview questions
+  embedding       String?           // JSON string of vector embedding
+  tenantId        String
+  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  jobId           String?
+  job             Job?              @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  
+  interviews      Interview[]
+  callLogs        CallLog[]
+  messageLogs     MessageLog[]
+}
+
+model Interview {
+  id                    String      @id @default(uuid())
+  candidateId           String
+  candidate             Candidate   @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  jobId                 String
+  job                   Job         @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  dateTime              DateTime
+  status                String      @default("SCHEDULED") // SCHEDULED, COMPLETED, CANCELLED
+  zoomLink              String?
+  calendarEventId       String?
+  candidateAvailability String?     // JSON stringified availability representation
+  feedback              String?
+  createdAt             DateTime    @default(now())
+}
+
+model OutboundCampaign {
+  id           String    @id @default(uuid())
+  name         String
+  jobId        String
+  job          Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  autoScreen   Boolean   @default(true)
+  autoEmail    Boolean   @default(true)
+  autoCall     Boolean   @default(false)
+  isSdrMode    Boolean   @default(false) // AI SDR autopilot mode
+  status       String    @default("INACTIVE") // INACTIVE, RUNNING, COMPLETED
+  tenantId     String
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+}
+
+model CallLog {
+  id           String    @id @default(uuid())
+  candidateId  String
+  candidate    Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  vapiCallId   String?
+  status       String    @default("QUEUED") // QUEUED, CONNECTED, COMPLETED, FAILED
+  duration     Int       @default(0) // in seconds
+  recordingUrl String?
+  transcript   String?   // JSON string of { speaker: string, text: string }[]
+  analysis     String?   // AI notes, candidate evaluation
+  createdAt    DateTime  @default(now())
+}
+
+model MessageLog {
+  id          String        @id @default(uuid())
+  candidateId String
+  candidate   Candidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  type        String        // EMAIL, WHATSAPP
+  status      String        @default("QUEUED") // QUEUED, SENT, DELIVERED, FAILED
+  body        String
+  sentAt      DateTime      @default(now())
+}
+
+model Integration {
+  id          String    @id @default(uuid())
+  provider    String    // OPENAI, WHATSAPP, TWILIO, VAPI
+  credentials String    // JSON stringified config credentials
+  isActive    Boolean   @default(true)
+  tenantId    String
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([tenantId, provider])
+}
+
+model ActivityLog {
+  id        String   @id @default(uuid())
+  action    String   // "CREATE_JOB", "PARSE_RESUME", "TRIGGER_CALL", "HIRE_CLOSED"
+  details   String
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+}
